@@ -1,254 +1,65 @@
 <template>
-  <TopNav />
-  <router-view
-    :orders="orders"
-    :products="products"
-    @fetchOrders="fetchOrders"
-    @completeOrder="completeOrder"
-    @addProductsToList="addProductsToList"
-    @updateProductInList="updateProductInList"
-    @getProduct="getProduct"
-    @getProducts="getProducts"
-  ></router-view>
+  <main>
+    <header><h1>Best Buy — Staff prototype</h1><nav>
+      <button @click="view='orders'; loadOrders()">Orders</button>
+      <button @click="view='dashboard'; loadAnalytics()">Manager dashboard</button>
+    </nav></header>
+    <p v-if="error" role="alert">{{ error }}</p>
+    <section v-if="view==='orders'">
+      <h2>Order fulfilment</h2><button @click="loadOrders">Refresh orders</button>
+      <p v-if="!orders.length">No orders to display.</p>
+      <article v-for="o in orders" :key="o.id">
+        <h3>{{ o.id }}</h3><p>Status: <strong>{{ o.status }}</strong> · {{ money(o.subtotalCents) }}</p>
+        <p>Created: {{ o.createdAt }} · Fulfilled: {{ o.fulfilledAt || 'Not yet' }}</p>
+        <ul><li v-for="i in o.items" :key="i.lineItemId">{{ i.name }} × {{ i.quantity }} — {{ money(i.lineTotalCents) }}</li></ul>
+        <button v-if="o.status==='pending'" :disabled="busy" @click="change(o,'processing')">Start processing</button>
+        <button v-if="o.status==='processing'" :disabled="busy" @click="change(o,'fulfilled')">Fulfil</button>
+        <button v-if="['pending','processing'].includes(o.status)" :disabled="busy" @click="change(o,'cancelled')">Cancel order</button>
+      </article>
+    </section>
+    <section v-else>
+      <h2>Fulfilled revenue by category</h2>
+      <p>Managed analytics results, excluding pending and cancelled orders. It may take several minutes for completed windows to appear.</p>
+      <button @click="loadAnalytics">Refresh dashboard</button>
+      <p v-if="analytics">Total: <strong>{{ money(analytics.totalRevenueCents) }}</strong></p>
+      <table v-if="analytics"><thead><tr><th>Category</th><th>Revenue (CAD)</th><th>Units fulfilled</th></tr></thead>
+        <tbody><tr v-for="r in analytics.categories" :key="r.category_id">
+          <td>{{ names[r.category_id] || r.category_id }}</td><td>{{ money(r.revenueCents) }}</td><td>{{ r.unitsSold }}</td>
+        </tr></tbody>
+      </table>
+    </section>
+  </main>
 </template>
-
 <script>
-import TopNav from './components/TopNav.vue';
-
-const productServiceUrl = "/products/";
-const singleProductServiceUrl = "/product/";
-const makelineServiceUrl = "/makeline/";
-
+const money = n => new Intl.NumberFormat('en-CA',{style:'currency',currency:'CAD'}).format(n/100);
+async function json(path,opts){ const r=await fetch(path,opts); if(!r.ok) throw new Error('Request failed: '+r.status); return r.json(); }
 export default {
-  name: 'App',
-  components: {
-    TopNav
-  },
-  data() {
-    return {
-      orders: [],
-      products: [],
-      product: {}
+  name:'App',
+  data(){return {view:'orders',orders:[],analytics:null,names:{},error:'',busy:false};},
+  mounted(){ this.loadOrders(); },
+  methods:{
+    money,
+    async loadOrders(){this.error='';try{this.orders=await json('/api/orders');}catch(e){this.error=e.message;}},
+    async loadAnalytics(){
+      this.error='';try{
+        const [a,c]=await Promise.all([json('/api/analytics/revenue'),json('/api/categories')]);
+        this.analytics=a;this.names=Object.fromEntries(c.map(i=>[i.id,i.name]));
+      }catch(e){this.error=e.message;}
+    },
+    async change(o,status){
+      this.busy=true;this.error='';
+      try {
+        await json('/api/orders/'+encodeURIComponent(o.id)+'/status',
+          {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status,version:o.version})});
+        await this.loadOrders();
+      } catch(e){this.error=e.message+' — refresh orders before retrying.';} finally{this.busy=false;}
     }
-  },
-  mounted() {
-    this.getProducts();
-  },
-  methods: {
-    async addProductsToList(newProduct) {
-      this.products.push(newProduct);
-    },
-    async updateProductInList(updatedProduct) {
-      const index = this.products.findIndex(product => product.id === updatedProduct.id);
-      this.products[index] = updatedProduct;
-    },
-    async getProduct(id) {
-      fetch(`${singleProductServiceUrl}${id}`)
-        .then(response => response.json())
-        .then(product => {
-          this.product.id = product.id
-          this.product.name = product.name
-          this.product.image = product.image
-          this.product.description = product.description
-          this.product.price = product.price
-        })
-        .catch(error => {
-          console.log(error)
-          alert('Error occurred while fetching product')
-        })
-    },
-    async getProducts() {
-      fetch(`${productServiceUrl}`)
-        .then(response => response.json())
-        .then(products => {
-          this.products = products
-        })
-        .catch(error => {
-          console.log(error)
-          alert('Error occurred while fetching products')
-        })
-    },
-    async fetchOrders() {
-      await fetch(`${makelineServiceUrl}order/fetch`)
-        .then(response => response.json())
-        .then(data => {
-          console.log(data)
-          if (data) {
-            this.orders = data;
-          } else {
-            console.log('No orders from server');
-          }
-        })
-        .catch(error => console.error(error));
-    },
-    async completeOrder(orderId) {      
-      // get the order and update the status
-      const order = this.orders.find(order => order.orderId === orderId);
-      const orderObject = JSON.stringify({ ...order, status: 2 });
-
-      await fetch(`${makelineServiceUrl}order`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: orderObject
-      })
-        .then(response => {
-          if (!response.ok) {
-            alert('Error occurred while processing order')
-          } else {
-            alert('Order successfully processed')
-            // remove the order from the list
-            this.orders = this.orders.filter(order => order.orderId !== orderId);
-            this.$router.go(-1);
-          }
-        })
-        .catch(error => {
-          console.log(error)
-          alert('Error occurred while processing order')
-        })
-    }
-  },
-}
+  }
+};
 </script>
-
 <style>
-#app {
-  font-family: Avenir, Helvetica, Arial, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  text-align: center;
-  color: #2c3e50;
-  margin-top: 120px;
-  padding: 1rem;
-}
-
-footer {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background-color: #333;
-  color: #fff;
-  padding: 1rem;
-  margin: 0;
-}
-
-nav {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-ul {
-  display: flex;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-li {
-  margin: 0 1rem;
-}
-
-a {
-  color: #fff;
-  text-decoration: none;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  border-spacing: 0;
-}
-
-th,
-td {
-  padding: 8px;
-  text-align: left;
-  border-bottom: 1px solid #ddd;
-}
-
-.order-detail {
-  text-align: left;
-}
-
-button {
-  padding: 10px;
-  background-color: #005f8b;
-  color: #fff;
-  border: none;
-  border-radius: 5px;
-  cursor: pointer;
-  height: 42px;
-}
-
-button:hover {
-  background-color: #005f8b;
-}
-
-.action-button {
-  float: right;
-}
-
-.product-detail {
-  text-align: left;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 1rem;
-  margin: 2rem auto;
-}
-
-.product-form {
-  display: flex;
-  flex-direction: column;
-  align-items: left;
-  justify-content: center;
-  margin: 2rem auto;
-  width: 50%;
-}
-
-.form-row {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.ai-button {
-  margin-left: 10px;
-  padding: 10px 10px;
-  border-radius: 5px;
-  border: none;
-  background-color: #007acc;
-  color: #fff;
-  cursor: pointer;
-}
-
-.ai-button:hover {
-  background-color: #005f8b;
-}
-
-textarea {
-  width: 100%;
-  padding: 5px;
-  border-radius: 5px;
-  border: 1px solid #ccc;
-}
-
-label {
-  text-align: right;
-  margin-right: 10px;
-  width: 100px;
-  font-weight: bold;
-}
-
-input {
-  width: 100%;
-  padding: 5px;
-  border-radius: 5px;
-  border: 1px solid #ccc;
-}
+body{margin:0;background:#f5f6f8;color:#172438;font-family:system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:24px}
+header{border-bottom:2px solid #163c72}article{background:white;border:1px solid #ddd;padding:14px;margin:12px 0;border-radius:8px}
+button{margin:4px;padding:8px;font:inherit;cursor:pointer}table{border-collapse:collapse;background:white;width:100%;margin-top:14px}
+th,td{padding:12px;text-align:left;border-bottom:1px solid #ddd}
 </style>
