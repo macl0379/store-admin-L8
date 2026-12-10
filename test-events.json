@@ -1,0 +1,42 @@
+[
+  {
+    "event_id": "event-001",
+    "event_type": "order_item_fulfilled",
+    "category_id": 1,
+    "quantity": 2,
+    "line_total_cents": 180000,
+    "timestamp": "2026-12-10T22:00:05Z"
+  },
+  {
+    "event_id": "event-002",
+    "event_type": "order_item_fulfilled",
+    "category_id": 1,
+    "quantity": 1,
+    "line_total_cents": 90000,
+    "timestamp": "2026-12-10T22:00:10Z"
+  },
+  {
+    "event_id": "event-003",
+    "event_type": "order_item_fulfilled",
+    "category_id": 5,
+    "quantity": 1,
+    "line_total_cents": 65000,
+    "timestamp": "2026-12-10T22:00:15Z"
+  },
+  {
+    "event_id": "event-003",
+    "event_type": "order_item_fulfilled",
+    "category_id": 5,
+    "quantity": 1,
+    "line_total_cents": 65000,
+    "timestamp": "2026-12-10T22:00:15Z"
+  },
+  {
+    "event_id": "event-004",
+    "event_type": "order_item_cancelled",
+    "category_id": 9,
+    "quantity": 1,
+    "line_total_cents": 25000,
+    "timestamp": "2026-12-10T22:00:45Z"
+  }
+]
